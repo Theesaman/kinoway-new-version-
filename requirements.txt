@@ -1,0 +1,5 @@
+aiogram>=3.4.1
+environs>=10.3.0
+flask>=3.0.0
+pillow>=10.0.0
+telethon>=1.34.0
