@@ -2,7 +2,11 @@ from aiogram.fsm.state import State, StatesGroup
 
 class AddMovieState(StatesGroup):
     title = State()
+    country = State()
+    quality = State()
     language = State()
+    year = State()
+    genre = State()
     code = State()
     tier = State()
     is_paid = State()

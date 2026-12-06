@@ -1,7 +1,10 @@
-from aiogram.types import Message
-from loader import dp, db, ADMINS, BOT_USERNAME
+from urllib.parse import quote
 from aiogram import F
+from aiogram.types import Message, InlineKeyboardButton
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+from loader import dp, db, ADMINS, BOT_USERNAME
 from keyboard_buttons.inline.menu import account_keyboard
+
 
 @dp.message(F.text == "💰 Hisobim")
 async def user_cabinet(message: Message):
@@ -34,17 +37,30 @@ async def user_cabinet(message: Message):
         reply_markup=account_keyboard()
     )
 
+
 @dp.message(F.text == "🤝 Do'stlarni taklif qilish")
 async def referral_menu(message: Message):
     user_id = message.from_user.id
     reward = int(db.get_setting("ref_reward", "1000"))
     refs = db.get_user_ref_count(user_id)
-    ref_link = f"https://t.me/{BOT_USERNAME}?start=ref_{user_id}"
+
+    bot_user = BOT_USERNAME.lstrip("@").strip()
+    ref_link = f"https://t.me/{bot_user}?start=ref_{user_id}"
+
+    share_text = quote("🎬 Eng zo'r tarjima kinolar va seriallar shu botda! Kirib tomosha qiling:")
+    kb = InlineKeyboardBuilder()
+    kb.row(
+        InlineKeyboardButton(
+            text="📤 Do'stlarga ulashish",
+            url=f"https://t.me/share/url?url={quote(ref_link)}&text={share_text}"
+        )
+    )
 
     await message.answer(
         f"🤝 <b>Do'stlarni taklif qiling va pul ishlang!</b>\n\n"
         f"🎁 Har bir taklif qilgan do'stingiz uchun hisobingizga <b>{reward:,} so'm</b> qo'shiladi!\n"
         f"👥 Siz taklif qilganlar soni: <b>{refs} ta</b>\n\n"
         f"🔗 <b>Sizning shaxsiy havolangiz (ustiga bosib nusxalang):</b>\n"
-        f"<code>{ref_link}</code>"
+        f"<code>{ref_link}</code>",
+        reply_markup=kb.as_markup()
     )

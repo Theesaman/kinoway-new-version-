@@ -11,10 +11,29 @@ from keyboard_buttons.inline.menu import (
     backup_receipt_keyboard, series_episodes_keyboard, admin_topup_verify_keyboard
 )
 
+
+def format_movie_caption(title, country, quality, lang, year, genre, duration, dls) -> str:
+    bot_user = BOT_USERNAME.lstrip("@").strip()
+    dur_line = f"⏳ <b>Davomiyligi:</b> {duration}\n" if duration else ""
+    return (
+        f"#🎬 <b>Nomi:</b> {title}\n"
+        f" ➖➖➖➖➖➖➖\n"
+        f"🌎 <b>Davlati:</b> {country}\n"
+        f"💽 <b>Formati:</b> {quality}\n"
+        f"🇺🇿 <b>Tili:</b> {lang}\n"
+        f"📆 <b>Chiqarilgan yili:</b> {year}\n"
+        f"🎭 <b>Janri:</b> {genre}\n"
+        f"{dur_line}"
+        f"🗂 <b>Yuklash:</b> {dls}\n\n"
+        f"🤖 <b>Bizning bot:</b> @{bot_user}"
+    )
+
+
 # ================= 1. AVTO-TO'LOV (KREATIV OQ FONDAGI KARTA RASMI BILAN) =================
 async def send_creative_card(target_msg, user_id: int, base_amount: int):
     unique_amt = db.create_pending_payment(user_id, base_amount)
-    img_bytes = generate_payment_card(unique_amt, CARD_NUMBER, CARD_HOLDER, BOT_USERNAME)
+    bot_user = BOT_USERNAME.lstrip("@").strip()
+    img_bytes = generate_payment_card(unique_amt, CARD_NUMBER, CARD_HOLDER, bot_user)
     photo = BufferedInputFile(img_bytes, filename="payment_card.png")
 
     caption = (
@@ -24,7 +43,7 @@ async def send_creative_card(target_msg, user_id: int, base_amount: int):
         f"💵 <b>Aniq o'tkazish summasi:</b> <code>{unique_amt}</code> so'm\n\n"
         f"⚠️ <b>DIQQAT:</b> Aynan <b>{unique_amt:,} so'm</b> (1 so'm ham kam yoki ko'p emas!) o'tkazing.\n"
         f"⏳ Pul tushishi bilan <b>1–2 daqiqa ichida hisobingiz avtomatik to'ldiriladi!</b>\n\n"
-        f"🤖 @{BOT_USERNAME}"
+        f"🤖 @{bot_user}"
     )
     await target_msg.answer_photo(
         photo=photo,
@@ -253,7 +272,6 @@ async def send_episode_cb(call: CallbackQuery):
         return
     title, lang, code, tier, is_paid, price, allow_single, free_until, dls = series
 
-    # Har safar qism bosilganda obuna muddati tugamaganligini qayta tekshiramiz!
     is_admin = user_id in ADMINS
     is_gfree, _ = db.is_global_free_active()
     has_tier = db.user_has_tier_access(user_id, tier)
@@ -268,9 +286,10 @@ async def send_episode_cb(call: CallbackQuery):
         await call.answer("Qism topilmadi!", show_alert=True)
         return
     movie_db.increment_series_downloads(code)
+    bot_user = BOT_USERNAME.lstrip("@").strip()
     await call.message.answer_video(
         video=ep[1],
-        caption=f"📺 <b>{title}</b> — <b>{ep[0]}-qism</b>\n🤖 @{BOT_USERNAME}",
+        caption=f"📺 <b>{title}</b> — <b>{ep[0]}-qism</b>\n🤖 <b>Bizning bot:</b> @{bot_user}",
         protect_content=(not is_admin)
     )
     await call.answer()
@@ -303,17 +322,19 @@ async def buy_movie_cb(call: CallbackQuery):
     movie = movie_db.get_movie_by_code(code)
     await call.message.delete()
     if movie:
-        title, video_id, lang, code, _, _, dls, _, _ = movie
+        title, video_id, lang, code, _, _, dls, _, _, country, quality, year, genre, duration = movie
+        caption = "✅ <b>Xarid muvaffaqiyatli!</b>\n\n" + format_movie_caption(
+            title, country, quality, lang, year, genre, duration, dls
+        )
         await call.message.answer_video(
             video=video_id,
-            caption=f"✅ <b>Xarid muvaffaqiyatli!</b>\n🎬 <b>{title}</b>\n📥 Yuklanishlar: {dls}\n🤖 @{BOT_USERNAME}",
+            caption=caption,
             protect_content=True
         )
     await call.answer("Kino sotib olindi!")
 
 async def show_movie_or_series(message: Message, code: str):
     user_id = message.from_user.id
-    # Avval seriallardan qidiramiz
     if movie_db.get_series_by_code(code):
         await show_series(message, user_id, code)
         return
@@ -323,7 +344,7 @@ async def show_movie_or_series(message: Message, code: str):
         await message.answer("🔍 <b>Bunday kodli kino yoki serial topilmadi.</b>")
         return
 
-    title, video_id, lang, code, is_paid, price, dls, tier, free_until = movie
+    title, video_id, lang, code, is_paid, price, dls, tier, free_until, country, quality, year, genre, duration = movie
     is_admin = user_id in ADMINS
     is_gfree, _ = db.is_global_free_active()
     has_tier = db.user_has_tier_access(user_id, tier)
@@ -331,18 +352,24 @@ async def show_movie_or_series(message: Message, code: str):
 
     if is_admin or (not is_paid) or is_gfree or _is_temp_free(free_until) or has_tier or has_bought:
         movie_db.increment_downloads(code)
+        caption = format_movie_caption(title, country, quality, lang, year, genre, duration, dls + 1)
         await message.answer_video(
             video=video_id,
-            caption=f"🎬 <b>{title}</b>\n🌐 Tili: {lang}\n🔢 Kodi: <code>{code}</code>\n📥 Yuklab olingan: {dls + 1} marta\n\n🤖 @{BOT_USERNAME}",
+            caption=caption,
             protect_content=(not is_admin)
         )
     else:
         discount = db.get_user_discount(user_id)
         final_price = int(price * (100 - discount) / 100) if discount > 0 else price
         await message.answer(
-            f"🎬 <b>Kino:</b> {title}\n"
-            f"🌐 Tili: {lang} | 🔢 Kodi: <code>{code}</code>\n"
-            f"📥 Yuklab olingan: {dls} marta\n\n"
+            f"#🎬 <b>Nomi:</b> {title}\n"
+            f" ➖➖➖➖➖➖➖\n"
+            f"🌎 <b>Davlati:</b> {country}\n"
+            f"💽 <b>Formati:</b> {quality}\n"
+            f"🇺🇿 <b>Tili:</b> {lang}\n"
+            f"📆 <b>Chiqarilgan yili:</b> {year}\n"
+            f"🎭 <b>Janri:</b> {genre}\n"
+            f"🔢 <b>Kodi:</b> <code>{code}</code> | 🗂 <b>Yuklash:</b> {dls}\n\n"
             f"🔒 <b>Pullik kino</b> (Tarif: <b>{tier.upper()}</b>)\n"
             f"💵 Narxi (umrbod): <b>{final_price:,} so'm</b>\n"
             f"💰 Balansingiz: <b>{db.get_balance(user_id):,} so'm</b>",

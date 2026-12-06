@@ -45,7 +45,12 @@ class MovieDatabase:
             price INTEGER DEFAULT 10000,
             downloads INTEGER DEFAULT 0,
             tier TEXT DEFAULT 'standart',
-            free_until TEXT DEFAULT NULL
+            free_until TEXT DEFAULT NULL,
+            country TEXT DEFAULT '#AQSH',
+            quality TEXT DEFAULT 'Full HD (720p)',
+            year TEXT DEFAULT '2026 yil',
+            genre TEXT DEFAULT '#jangari',
+            duration TEXT DEFAULT ''
         );
         """, commit=True)
 
@@ -54,7 +59,12 @@ class MovieDatabase:
             ("price", "INTEGER DEFAULT 10000"),
             ("downloads", "INTEGER DEFAULT 0"),
             ("tier", "TEXT DEFAULT 'standart'"),
-            ("free_until", "TEXT DEFAULT NULL")
+            ("free_until", "TEXT DEFAULT NULL"),
+            ("country", "TEXT DEFAULT '#AQSH'"),
+            ("quality", "TEXT DEFAULT 'Full HD (720p)'"),
+            ("year", "TEXT DEFAULT '2026 yil'"),
+            ("genre", "TEXT DEFAULT '#jangari'"),
+            ("duration", "TEXT DEFAULT ''")
         ]:
             try:
                 self.execute(f"ALTER TABLE movies ADD COLUMN {col} {definition};", commit=True)
@@ -89,15 +99,47 @@ class MovieDatabase:
         """, commit=True)
 
     # --- MOVIES ---
-    def add_movie(self, title: str, video_id: str, code: str, language: str, is_paid: int = 1, price: int = 10000, tier: str = "standart"):
+    def add_movie(
+        self,
+        title: str,
+        video_id: str,
+        code: str,
+        language: str,
+        is_paid: int = 1,
+        price: int = 10000,
+        tier: str = "standart",
+        country: str = "#AQSH",
+        quality: str = "Full HD (720p)",
+        year: str = "2026 yil",
+        genre: str = "#jangari",
+        duration: str = ""
+    ):
         sql = """
-        INSERT OR REPLACE INTO movies (title, video_id, language, code, is_paid, price, downloads, tier, free_until)
-        VALUES (?, ?, ?, ?, ?, ?, COALESCE((SELECT downloads FROM movies WHERE code = ?), 0), ?, NULL);
+        INSERT OR REPLACE INTO movies (
+            title, video_id, language, code, is_paid, price, downloads,
+            tier, free_until, country, quality, year, genre, duration
+        )
+        VALUES (
+            ?, ?, ?, ?, ?, ?,
+            COALESCE((SELECT downloads FROM movies WHERE code = ?), 0),
+            ?, NULL, ?, ?, ?, ?, ?
+        );
         """
-        self.execute(sql, (title, video_id, language, code, is_paid, price, code, tier), commit=True)
+        self.execute(
+            sql,
+            (title, video_id, language, code, is_paid, price, code, tier, country, quality, year, genre, duration),
+            commit=True
+        )
 
     def get_movie_by_code(self, code: str):
-        sql = "SELECT title, video_id, language, code, is_paid, price, COALESCE(downloads, 0), COALESCE(tier, 'standart'), free_until FROM movies WHERE code = ?;"
+        sql = """
+        SELECT
+            title, video_id, language, code, is_paid, price,
+            COALESCE(downloads, 0), COALESCE(tier, 'standart'), free_until,
+            COALESCE(country, '#AQSH'), COALESCE(quality, 'Full HD (720p)'),
+            COALESCE(year, '2026 yil'), COALESCE(genre, '#jangari'), COALESCE(duration, '')
+        FROM movies WHERE code = ?;
+        """
         return self.execute(sql, (code,), fetchone=True)
 
     def increment_downloads(self, code: str):
@@ -333,7 +375,6 @@ class Database:
     def create_pending_payment(self, user_id: int, base_amount: int) -> int:
         now = datetime.now()
         now_str = now.strftime("%Y-%m-%d %H:%M:%S")
-        # Eski muddati o'tganlarni tozalash
         self.execute("UPDATE pending_payments SET status = 'expired' WHERE status = 'pending' AND expires_at < ?;", (now_str,), commit=True)
         active = {r[0] for r in (self.execute("SELECT unique_amount FROM pending_payments WHERE status = 'pending';", fetchall=True) or [])}
         unique_amt = base_amount + random.randint(1, 99)

@@ -96,13 +96,37 @@ async def add_movie_start(message: Message, state: FSMContext):
 
 @dp.message(AddMovieState.title, IsBotAdminFilter(ADMINS))
 async def add_movie_title(message: Message, state: FSMContext):
-    await state.update_data(title=message.text)
-    await message.answer("🌐 <b>Kino tilini kiriting</b> (masalan: O'zbek tilida):")
+    await state.update_data(title=message.text.strip())
+    await message.answer("🌎 <b>Davlati</b> (masalan: #AQSH #Xitoy):")
+    await state.set_state(AddMovieState.country)
+
+@dp.message(AddMovieState.country, IsBotAdminFilter(ADMINS))
+async def add_movie_country(message: Message, state: FSMContext):
+    await state.update_data(country=message.text.strip())
+    await message.answer("💽 <b>Formati</b> (masalan: Full HD (720p) yoki 1080p):")
+    await state.set_state(AddMovieState.quality)
+
+@dp.message(AddMovieState.quality, IsBotAdminFilter(ADMINS))
+async def add_movie_quality(message: Message, state: FSMContext):
+    await state.update_data(quality=message.text.strip())
+    await message.answer("🇺🇿 <b>Kino tilini kiriting</b> (masalan: O'zbek tilida):")
     await state.set_state(AddMovieState.language)
 
 @dp.message(AddMovieState.language, IsBotAdminFilter(ADMINS))
 async def add_movie_lang(message: Message, state: FSMContext):
-    await state.update_data(language=message.text)
+    await state.update_data(language=message.text.strip())
+    await message.answer("📆 <b>Chiqarilgan yili</b> (masalan: 2024 yil):")
+    await state.set_state(AddMovieState.year)
+
+@dp.message(AddMovieState.year, IsBotAdminFilter(ADMINS))
+async def add_movie_year(message: Message, state: FSMContext):
+    await state.update_data(year=message.text.strip())
+    await message.answer("🎭 <b>Janri</b> (masalan: #jangari #fantastika):")
+    await state.set_state(AddMovieState.genre)
+
+@dp.message(AddMovieState.genre, IsBotAdminFilter(ADMINS))
+async def add_movie_genre(message: Message, state: FSMContext):
+    await state.update_data(genre=message.text.strip())
     await message.answer("🔢 <b>Kino uchun maxsus kod kiriting</b> (masalan: 101):")
     await state.set_state(AddMovieState.code)
 
@@ -162,6 +186,11 @@ async def add_movie_custom_price(message: Message, state: FSMContext):
 @dp.message(AddMovieState.video, F.video, IsBotAdminFilter(ADMINS))
 async def add_movie_video(message: Message, state: FSMContext):
     data = await state.get_data()
+    sec = message.video.duration or 0
+    hours, rem = divmod(sec, 3600)
+    mins = rem // 60
+    duration_str = f"{hours}s | {mins} minut" if hours > 0 else f"{mins} minut"
+
     movie_db.add_movie(
         title=data["title"],
         video_id=message.video.file_id,
@@ -169,13 +198,18 @@ async def add_movie_video(message: Message, state: FSMContext):
         language=data["language"],
         is_paid=data["is_paid"],
         price=data["price"],
-        tier=data["tier"]
+        tier=data["tier"],
+        country=data["country"],
+        quality=data["quality"],
+        year=data["year"],
+        genre=data["genre"],
+        duration=duration_str
     )
     holat = f"💰 Pullik ({data['price']:,} so'm)" if data["is_paid"] else "🆓 Bepul"
     await message.answer(
         f"✅ <b>Kino saqlandi!</b>\n"
         f"🎬 {data['title']} | 🔢 <code>{data['code']}</code>\n"
-        f"💎 Tarif: <b>{data['tier'].upper()}</b> | {holat}",
+        f"⏳ {duration_str} | 💎 Tarif: <b>{data['tier'].upper()}</b> | {holat}",
         reply_markup=admin_button
     )
     await state.clear()
