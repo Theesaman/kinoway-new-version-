@@ -1,3 +1,5 @@
+import os
+import re
 import asyncio
 from datetime import datetime, timedelta
 from loader import bot, db, movie_db, dp, ADMINS
@@ -662,3 +664,69 @@ async def send_advert(message: Message, state: FSMContext):
             pass
     await message.answer(f"✅ Reklama <b>{count}</b> ta foydalanuvchiga yuborildi!", reply_markup=admin_button)
     await state.clear()
+
+
+# ================= 8. BAZA KANALDAN AVTO-YUKLASH =================
+BASE_CHANNEL_ID = int(os.getenv("BASE_CHANNEL_ID", "0"))
+
+def _parse_caption(caption: str):
+    text = caption or ""
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+
+    title_match = re.search(r"(?:Nomi|🎬)\s*:?\s*(.+)", text, re.IGNORECASE)
+    title = title_match.group(1).strip() if title_match else (lines[0][:60] if lines else "Nomsiz kino")
+
+    year_match = re.search(r"\b(19\d{2}|20\d{2})\b", text)
+    year = f"{year_match.group(1)} yil" if year_match else "2026 yil"
+
+    country_match = re.search(r"Davlati\s*:?\s*(.+)", text, re.IGNORECASE)
+    country = country_match.group(1).strip() if country_match else "#AQSH"
+
+    qual_match = re.search(r"(4K|1080p|720p|Full HD|HD)", text, re.IGNORECASE)
+    quality = qual_match.group(1) if qual_match else "Full HD (720p)"
+
+    genre_match = re.search(r"Janri\s*:?\s*(.+)", text, re.IGNORECASE)
+    genre = genre_match.group(1).strip() if genre_match else "#jangari"
+
+    return title, country, quality, year, genre
+
+
+@dp.channel_post(F.video)
+async def auto_upload_from_base_channel(message: Message):
+    if not BASE_CHANNEL_ID or message.chat.id != BASE_CHANNEL_ID:
+        return
+
+    title, country, quality, year, genre = _parse_caption(message.caption)
+    code = movie_db.get_next_movie_code()
+
+    sec = message.video.duration or 0
+    hours, rem = divmod(sec, 3600)
+    mins = rem // 60
+    duration_str = f"{hours}s | {mins} minut" if hours > 0 else f"{mins} minut"
+
+    movie_db.add_movie(
+        title=title,
+        video_id=message.video.file_id,
+        code=code,
+        language="O'zbek tilida",
+        is_paid=1,
+        price=10000,
+        tier="standart",
+        country=country,
+        quality=quality,
+        year=year,
+        genre=genre,
+        duration=duration_str
+    )
+
+    if ADMINS:
+        try:
+            await bot.send_message(
+                ADMINS[0],
+                f"⚡ <b>Avto-yuklandi!</b>\n"
+                f"🎬 {title}\n"
+                f"🔢 Kodi: <code>{code}</code> | ⏳ {duration_str}\n"
+                f"📆 {year} | 🎭 {genre}"
+            )
+        except Exception:
+            pass

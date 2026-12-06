@@ -27,6 +27,13 @@ async def start_command(message: Message, command: CommandObject):
             except Exception:
                 pass
 
+    # Mini App'dan kelgan kinoni darhol ochish
+    if command.args and command.args.startswith("movie_"):
+        from handlers.users.main import show_movie_or_series
+        movie_code = command.args.replace("movie_", "", 1).strip()
+        await show_movie_or_series(message, movie_code)
+        return
+
     is_gfree, until = db.is_global_free_active()
     promo_banner = f"\n🎁 <b>AKSIYA:</b> {until} gacha barcha kinolar BEPUL!" if is_gfree else ""
 
