@@ -16,20 +16,24 @@ class MovieDatabase:
 
     @property
     def connection(self):
-        return sqlite3.connect(self.path_to_db)
+        return sqlite3.connect(self.path_to_db, timeout=15)
 
     def execute(self, sql: str, parameters: tuple = (), fetchone=False, fetchall=False, commit=False):
+        if parameters is None:
+            parameters = ()
         connection = self.connection
         cursor = connection.cursor()
         data = None
-        cursor.execute(sql, parameters)
-        if commit:
-            connection.commit()
-        if fetchall:
-            data = cursor.fetchall()
-        if fetchone:
-            data = cursor.fetchone()
-        connection.close()
+        try:
+            cursor.execute(sql, parameters)
+            if commit:
+                connection.commit()
+            if fetchall:
+                data = cursor.fetchall()
+            if fetchone:
+                data = cursor.fetchone()
+        finally:
+            connection.close()
         return data
 
     def create_tables(self):
@@ -135,8 +139,8 @@ class MovieDatabase:
         rows = self.execute("SELECT code FROM movies;", fetchall=True) or []
         max_code = 100
         for (c,) in rows:
-            if c and str(c).isdigit():
-                val = int(c)
+            if c is not None and str(c).strip().isdigit():
+                val = int(str(c).strip())
                 if val > max_code:
                     max_code = val
         return str(max_code + 1)
@@ -150,10 +154,10 @@ class MovieDatabase:
             COALESCE(year, '2026 yil'), COALESCE(genre, '#jangari'), COALESCE(duration, '')
         FROM movies WHERE code = ?;
         """
-        return self.execute(sql, (code,), fetchone=True)
+        return self.execute(sql, (str(code).strip(),), fetchone=True)
 
     def increment_downloads(self, code: str):
-        self.execute("UPDATE movies SET downloads = COALESCE(downloads, 0) + 1 WHERE code = ?;", (code,), commit=True)
+        self.execute("UPDATE movies SET downloads = COALESCE(downloads, 0) + 1 WHERE code = ?;", (str(code).strip(),), commit=True)
 
     def get_top_movies(self, limit: int = 10):
         return self.execute("SELECT title, code, is_paid, price, COALESCE(downloads, 0) FROM movies ORDER BY downloads DESC, id DESC LIMIT ?;", (limit,), fetchall=True)
@@ -172,7 +176,7 @@ class MovieDatabase:
         ORDER BY downloads DESC, id DESC
         LIMIT ?;
         """
-        return self.execute(sql, (f"%{query}%", limit), fetchall=True)
+        return self.execute(sql, (f"%{query.strip()}%", limit), fetchall=True)
 
     def get_movies_by_genre(self, genre: str, limit: int = 15):
         sql = """
@@ -182,17 +186,17 @@ class MovieDatabase:
         ORDER BY downloads DESC, id DESC
         LIMIT ?;
         """
-        return self.execute(sql, (f"%{genre}%", limit), fetchall=True)
+        return self.execute(sql, (f"%{genre.strip()}%", limit), fetchall=True)
 
     def delete_movie_by_code(self, code: str):
-        self.execute("DELETE FROM movies WHERE code = ?;", (code,), commit=True)
+        self.execute("DELETE FROM movies WHERE code = ?;", (str(code).strip(),), commit=True)
 
     def update_movie_price(self, code: str, price: int, is_paid: int = 1):
-        self.execute("UPDATE movies SET price = ?, is_paid = ?, free_until = NULL WHERE code = ?;", (price, is_paid, code), commit=True)
+        self.execute("UPDATE movies SET price = ?, is_paid = ?, free_until = NULL WHERE code = ?;", (price, is_paid, str(code).strip()), commit=True)
 
     def set_movie_temp_free(self, code: str, days: int):
         exp = (datetime.now() + timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
-        self.execute("UPDATE movies SET free_until = ? WHERE code = ?;", (exp, code), commit=True)
+        self.execute("UPDATE movies SET free_until = ? WHERE code = ?;", (exp, str(code).strip()), commit=True)
         return exp
 
     # --- SERIES ---
@@ -201,33 +205,35 @@ class MovieDatabase:
         INSERT OR REPLACE INTO series (title, language, code, tier, is_paid, price, allow_single_buy, downloads)
         VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT downloads FROM series WHERE code = ?), 0));
         """
-        self.execute(sql, (title, language, code, tier, is_paid, price, allow_single_buy, code), commit=True)
+        self.execute(sql, (title, language, str(code).strip(), tier, is_paid, price, allow_single_buy, str(code).strip()), commit=True)
 
     def get_series_by_code(self, code: str):
         sql = "SELECT title, language, code, tier, is_paid, price, allow_single_buy, free_until, COALESCE(downloads, 0) FROM series WHERE code = ?;"
-        return self.execute(sql, (code,), fetchone=True)
+        return self.execute(sql, (str(code).strip(),), fetchone=True)
 
     def get_all_series(self):
         return self.execute("SELECT title, code, tier, is_paid, price, COALESCE(downloads, 0) FROM series ORDER BY id DESC;", fetchall=True)
 
     def delete_series(self, code: str):
-        self.execute("DELETE FROM episodes WHERE series_code = ?;", (code,), commit=True)
-        self.execute("DELETE FROM series WHERE code = ?;", (code,), commit=True)
+        clean_code = str(code).strip()
+        self.execute("DELETE FROM episodes WHERE series_code = ?;", (clean_code,), commit=True)
+        self.execute("DELETE FROM series WHERE code = ?;", (clean_code,), commit=True)
 
     def add_episode(self, series_code: str, video_id: str) -> int:
-        res = self.execute("SELECT MAX(episode_num) FROM episodes WHERE series_code = ?;", (series_code,), fetchone=True)
+        clean_code = str(series_code).strip()
+        res = self.execute("SELECT MAX(episode_num) FROM episodes WHERE series_code = ?;", (clean_code,), fetchone=True)
         next_num = (res[0] or 0) + 1
-        self.execute("INSERT INTO episodes (series_code, episode_num, video_id) VALUES (?, ?, ?);", (series_code, next_num, video_id), commit=True)
+        self.execute("INSERT INTO episodes (series_code, episode_num, video_id) VALUES (?, ?, ?);", (clean_code, next_num, video_id), commit=True)
         return next_num
 
     def get_episodes(self, series_code: str):
-        return self.execute("SELECT episode_num, video_id FROM episodes WHERE series_code = ? ORDER BY episode_num ASC;", (series_code,), fetchall=True)
+        return self.execute("SELECT episode_num, video_id FROM episodes WHERE series_code = ? ORDER BY episode_num ASC;", (str(series_code).strip(),), fetchall=True)
 
     def get_episode(self, series_code: str, episode_num: int):
-        return self.execute("SELECT episode_num, video_id FROM episodes WHERE series_code = ? AND episode_num = ?;", (series_code, episode_num), fetchone=True)
+        return self.execute("SELECT episode_num, video_id FROM episodes WHERE series_code = ? AND episode_num = ?;", (str(series_code).strip(), episode_num), fetchone=True)
 
     def increment_series_downloads(self, code: str):
-        self.execute("UPDATE series SET downloads = COALESCE(downloads, 0) + 1 WHERE code = ?;", (code,), commit=True)
+        self.execute("UPDATE series SET downloads = COALESCE(downloads, 0) + 1 WHERE code = ?;", (str(code).strip(),), commit=True)
 
 
 class Database:
@@ -237,7 +243,7 @@ class Database:
 
     @property
     def connection(self):
-        return sqlite3.connect(self.path_to_db)
+        return sqlite3.connect(self.path_to_db, timeout=15)
 
     def execute(self, sql: str, parameters: tuple = (), fetchone=False, fetchall=False, commit=False):
         if parameters is None:
@@ -245,14 +251,16 @@ class Database:
         connection = self.connection
         cursor = connection.cursor()
         data = None
-        cursor.execute(sql, parameters)
-        if commit:
-            connection.commit()
-        if fetchall:
-            data = cursor.fetchall()
-        if fetchone:
-            data = cursor.fetchone()
-        connection.close()
+        try:
+            cursor.execute(sql, parameters)
+            if commit:
+                connection.commit()
+            if fetchall:
+                data = cursor.fetchall()
+            if fetchone:
+                data = cursor.fetchone()
+        finally:
+            connection.close()
         return data
 
     def init_all_tables(self):
@@ -261,6 +269,7 @@ class Database:
         self.create_table_tariffs()
         self.create_table_promocodes()
         self.create_table_channels()
+        self.create_table_join_requests()
         self.create_table_transactions()
         self.create_table_settings()
         self.create_table_pending_payments()
@@ -376,6 +385,30 @@ class Database:
             invite_link TEXT
         );
         """, commit=True)
+
+    def create_table_join_requests(self):
+        self.execute("""
+        CREATE TABLE IF NOT EXISTS join_requests (
+            user_id INTEGER,
+            channel_id TEXT,
+            UNIQUE(user_id, channel_id)
+        );
+        """, commit=True)
+
+    def add_join_request(self, user_id: int, channel_id: str):
+        self.execute(
+            "INSERT OR IGNORE INTO join_requests (user_id, channel_id) VALUES (?, ?);",
+            (user_id, str(channel_id).strip()),
+            commit=True
+        )
+
+    def has_join_request(self, user_id: int, channel_id: str) -> bool:
+        res = self.execute(
+            "SELECT 1 FROM join_requests WHERE user_id = ? AND channel_id = ?;",
+            (user_id, str(channel_id).strip()),
+            fetchone=True
+        )
+        return bool(res)
 
     def create_table_transactions(self):
         self.execute("""
@@ -600,7 +633,7 @@ class Database:
 
     # --- CHANNELS ---
     def add_channel(self, channel_id: str, title: str, invite_link: str):
-        self.execute("INSERT INTO channels (channel_id, title, invite_link) VALUES (?, ?, ?);", (str(channel_id), title, invite_link), commit=True)
+        self.execute("INSERT INTO channels (channel_id, title, invite_link) VALUES (?, ?, ?);", (str(channel_id).strip(), title, invite_link.strip()), commit=True)
 
     def get_channels(self):
         return self.execute("SELECT id, channel_id, title, invite_link FROM channels;", fetchall=True)

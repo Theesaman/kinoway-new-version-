@@ -1,19 +1,21 @@
+import random
 from datetime import datetime
-from loader import dp, bot, db, movie_db, ADMINS, PAYMENT_ADMIN, BOT_USERNAME, CARD_NUMBER, CARD_HOLDER
+from aiogram import F
 from aiogram.types import Message, CallbackQuery, BufferedInputFile, InlineKeyboardButton
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from aiogram import F
 from aiogram.fsm.context import FSMContext
+from loader import dp, bot, db, movie_db, ADMINS, PAYMENT_ADMIN, BOT_USERNAME, CARD_NUMBER, CARD_HOLDER
 from states.movie import TopUpState, UserPromoRedeemState
 from utils.card_generator import generate_payment_card
 from keyboard_buttons.inline.menu import (
     movie_buy_keyboard, tariffs_keyboard, topup_amounts_keyboard,
     backup_receipt_keyboard, series_episodes_keyboard, admin_topup_verify_keyboard
 )
-import random
+from filters.check_sub_channel import get_unsub_channels, get_instagram_channels
 
 # Har bir foydalanuvchi ko'rgan tasodifiy kinolar kodlari
 USER_SEEN_RANDOM: dict[int, set[str]] = {}
+
 
 def format_movie_caption(title, country, quality, lang, year, genre, duration, dls) -> str:
     bot_user = BOT_USERNAME.lstrip("@").strip()
@@ -23,13 +25,73 @@ def format_movie_caption(title, country, quality, lang, year, genre, duration, d
         f" ➖➖➖➖➖➖➖\n"
         f"🌎 <b>Davlati:</b> {country}\n"
         f"💽 <b>Formati:</b> {quality}\n"
-        f"🇺🇿 <b>Tili:</b> {lang}\n"
+        f"🌐 <b>Tili:</b> {lang}\n"
         f"📆 <b>Chiqarilgan yili:</b> {year}\n"
         f"🎭 <b>Janri:</b> {genre}\n"
         f"{dur_line}"
         f"🗂 <b>Yuklash:</b> {dls}\n\n"
         f"🤖 <b>Bizning bot:</b> @{bot_user}"
     )
+
+
+async def _build_sub_markup(unsub_tg: list, insta_list: list):
+    kb = InlineKeyboardBuilder()
+
+    # 1. Faqat obuna bo'lmagan Telegram kanallar
+    for index, (_, ch_id, title, invite_link) in enumerate(unsub_tg):
+        link = (invite_link or "").strip()
+        if not link:
+            if ch_id.startswith("@"):
+                link = f"https://t.me/{ch_id.lstrip('@')}"
+            else:
+                try:
+                    target = int(ch_id) if ch_id.lstrip("-").isdigit() else ch_id
+                    invite = await bot.create_chat_invite_link(target)
+                    link = invite.invite_link
+                except Exception:
+                    link = "https://t.me/telegram"
+        kb.row(InlineKeyboardButton(text=f"📢 {title or f'{index + 1}-kanal'}", url=link))
+
+    # 2. Faqat kamida 1 ta Telegram kanalga obuna bo'lmagan bo'lsa pastga Instagram qo'shiladi
+    if unsub_tg and insta_list:
+        for index, (_, ch_id, title, invite_link) in enumerate(insta_list):
+            link = (invite_link or "").strip()
+            if not link:
+                username = ch_id.lstrip("@").replace("insta:", "").replace("insta_", "").strip()
+                link = f"https://instagram.com/{username}" if username else "https://instagram.com"
+            kb.row(InlineKeyboardButton(text=f"📸 {title or f'Instagram {index + 1}'}", url=link))
+
+    kb.row(InlineKeyboardButton(text="✅ Obunani tekshirish", callback_data="check_subs"))
+    return kb.as_markup()
+
+
+async def _ensure_subscribed_msg(message: Message) -> bool:
+    if not message.from_user:
+        return True
+    unsub_tg = await get_unsub_channels(message.from_user.id, bot)
+    if not unsub_tg:
+        return True
+    insta_list = get_instagram_channels()
+    await message.answer(
+        "⚠️ <b>Botdan to'liq foydalanish uchun quyidagi kanallarga a'zo bo'ling:</b>",
+        reply_markup=await _build_sub_markup(unsub_tg, insta_list)
+    )
+    return False
+
+
+async def _ensure_subscribed_call(call: CallbackQuery) -> bool:
+    if not call.from_user or not call.message:
+        return True
+    unsub_tg = await get_unsub_channels(call.from_user.id, bot)
+    if not unsub_tg:
+        return True
+    insta_list = get_instagram_channels()
+    await call.answer("⚠️ Avval majburiy kanallarga a'zo bo'ling!", show_alert=True)
+    await call.message.answer(
+        "⚠️ <b>Botdan to'liq foydalanish uchun quyidagi kanallarga a'zo bo'ling:</b>",
+        reply_markup=await _build_sub_markup(unsub_tg, insta_list)
+    )
+    return False
 
 
 # ================= 1. AVTO-TO'LOV (KREATIV OQ FONDAGI KARTA RASMI BILAN) =================
@@ -54,35 +116,46 @@ async def send_creative_card(target_msg, user_id: int, base_amount: int):
         reply_markup=backup_receipt_keyboard(unique_amt)
     )
 
+
 @dp.callback_query(F.data == "topup_start")
 async def topup_start_cb(call: CallbackQuery):
+    if not await _ensure_subscribed_call(call):
+        return
     await call.message.answer(
         "💰 <b>Hisobni to'ldirish uchun summani tanlang:</b>",
         reply_markup=topup_amounts_keyboard()
     )
     await call.answer()
 
+
 @dp.callback_query(F.data.startswith("topup_amt:"))
 async def topup_amt_cb(call: CallbackQuery):
+    if not await _ensure_subscribed_call(call):
+        return
     amt = int(call.data.split(":")[1])
     await call.message.delete()
     await send_creative_card(call.message, call.from_user.id, amt)
     await call.answer()
 
+
 @dp.callback_query(F.data == "topup_custom")
 async def topup_custom_cb(call: CallbackQuery, state: FSMContext):
+    if not await _ensure_subscribed_call(call):
+        return
     await call.message.answer("✏️ <b>Summani so'mda kiriting</b> (minimal 5000):")
     await state.set_state(TopUpState.custom_amount)
     await call.answer()
 
+
 @dp.message(TopUpState.custom_amount)
 async def topup_custom_input(message: Message, state: FSMContext):
-    if not message.text.isdigit() or int(message.text) < 5000:
+    if not message.text or not message.text.isdigit() or int(message.text) < 5000:
         await message.answer("⚠️ Minimal 5000 so'mdan katta raqam kiriting:")
         return
     amt = int(message.text)
     await state.clear()
     await send_creative_card(message, message.from_user.id, amt)
+
 
 # Zaxira (Qo'lda chek yuborish)
 @dp.callback_query(F.data.startswith("send_receipt:"))
@@ -92,6 +165,7 @@ async def backup_receipt_cb(call: CallbackQuery, state: FSMContext):
     await state.set_state(TopUpState.waiting_for_receipt)
     await call.message.answer("📸 <b>To'lov cheki (skrinshot/rasm)ni shu yerga yuboring:</b>")
     await call.answer()
+
 
 @dp.message(TopUpState.waiting_for_receipt, F.photo | F.document)
 async def receive_backup_receipt(message: Message, state: FSMContext):
@@ -116,6 +190,8 @@ async def receive_backup_receipt(message: Message, state: FSMContext):
 # ================= 2. TOP KINOLAR, TASODIFIY KINO VA SERIALLAR MENYUSI =================
 @dp.message(F.text == "🔥 Top kinolar")
 async def top_movies_menu(message: Message):
+    if not await _ensure_subscribed_msg(message):
+        return
     movies = movie_db.get_top_movies(10)
     if not movies:
         await message.answer("Hozircha kinolar mavjud emas.")
@@ -127,8 +203,11 @@ async def top_movies_menu(message: Message):
     text += "\n👇 <i>Ko'rish uchun kino kodini yuboring!</i>"
     await message.answer(text)
 
+
 @dp.message(F.text == "🎲 Tasodifiy kino")
 async def random_movie_handler(message: Message):
+    if not await _ensure_subscribed_msg(message):
+        return
     all_movies = movie_db.get_all_movies()
     if not all_movies:
         await message.answer("📭 Hozircha bazada kinolar yo'q.")
@@ -138,10 +217,7 @@ async def random_movie_handler(message: Message):
     all_codes = [str(m[1]) for m in all_movies]
     seen = USER_SEEN_RANDOM.setdefault(uid, set())
 
-    # Hali ko'rmagan kinolar ro'yxati
     unseen = [c for c in all_codes if c not in seen]
-
-    # Agar bazadagi hamma kinoni ko'rib bo'lgan bo'lsa, ro'yxatni yangilaymiz
     if not unseen:
         seen.clear()
         unseen = all_codes
@@ -150,9 +226,12 @@ async def random_movie_handler(message: Message):
     seen.add(chosen_code)
 
     await show_movie_or_series(message, chosen_code)
-    
+
+
 @dp.message(F.text == "📺 Seriallar")
 async def series_list_menu(message: Message):
+    if not await _ensure_subscribed_msg(message):
+        return
     series_list = movie_db.get_all_series()
     if not series_list:
         await message.answer("Hozircha seriallar qo'shilmagan.")
@@ -165,8 +244,11 @@ async def series_list_menu(message: Message):
         kb.row(InlineKeyboardButton(text=f"📺 {title} ({badge})", callback_data=f"open_s:{code}"))
     await message.answer(text, reply_markup=kb.as_markup())
 
+
 @dp.callback_query(F.data.startswith("open_s:"))
 async def open_series_cb(call: CallbackQuery):
+    if not await _ensure_subscribed_call(call):
+        return
     code = call.data.split(":")[1]
     await show_series(call.message, call.from_user.id, code)
     await call.answer()
@@ -175,6 +257,8 @@ async def open_series_cb(call: CallbackQuery):
 # ================= 3. VIP OBUNA VA PROMOKOD =================
 @dp.message(F.text == "💎 VIP Obuna")
 async def show_vip_tariffs(message: Message):
+    if not await _ensure_subscribed_msg(message):
+        return
     tariffs = db.get_tariffs()
     balance = db.get_balance(message.from_user.id)
     discount = db.get_user_discount(message.from_user.id)
@@ -189,15 +273,21 @@ async def show_vip_tariffs(message: Message):
         reply_markup=tariffs_keyboard(tariffs, discount)
     )
 
+
 @dp.callback_query(F.data == "open_vip_tariffs")
 async def open_vip_tariffs_cb(call: CallbackQuery):
+    if not await _ensure_subscribed_call(call):
+        return
     tariffs = db.get_tariffs()
     discount = db.get_user_discount(call.from_user.id)
     await call.message.answer("👇 <b>VIP tarifni tanlang:</b>", reply_markup=tariffs_keyboard(tariffs, discount))
     await call.answer()
 
+
 @dp.callback_query(F.data.startswith("buy_tariff:"))
 async def buy_tariff_cb(call: CallbackQuery):
+    if not await _ensure_subscribed_call(call):
+        return
     _, t_id, final_price_str = call.data.split(":")
     final_price = int(final_price_str)
     user_id = call.from_user.id
@@ -217,14 +307,18 @@ async def buy_tariff_cb(call: CallbackQuery):
     )
     await call.answer("Faollashtirildi!")
 
+
 @dp.message(F.text == "🎟 Promokod")
 async def enter_promo_msg(message: Message, state: FSMContext):
+    if not await _ensure_subscribed_msg(message):
+        return
     await message.answer("🎟 <b>Promokodingizni yuboring:</b>")
     await state.set_state(UserPromoRedeemState.waiting_for_code)
 
+
 @dp.message(UserPromoRedeemState.waiting_for_code)
 async def process_promo_code(message: Message, state: FSMContext):
-    ok, msg = db.redeem_promocode(message.from_user.id, message.text)
+    ok, msg = db.redeem_promocode(message.from_user.id, message.text or "")
     await state.clear()
     await message.answer(msg)
 
@@ -237,6 +331,7 @@ def _is_temp_free(free_until: str) -> bool:
         return datetime.strptime(free_until, "%Y-%m-%d %H:%M:%S") > datetime.now()
     except Exception:
         return False
+
 
 async def show_series(message: Message, user_id: int, code: str):
     series = movie_db.get_series_by_code(code)
@@ -274,6 +369,7 @@ async def show_series(message: Message, user_id: int, code: str):
             reply_markup=movie_buy_keyboard(code, final_price, is_series=True)
         )
 
+
 @dp.callback_query(F.data.startswith("ep_page:"))
 async def ep_page_cb(call: CallbackQuery):
     _, code, page_str = call.data.split(":")
@@ -281,8 +377,11 @@ async def ep_page_cb(call: CallbackQuery):
     await call.message.edit_reply_markup(reply_markup=series_episodes_keyboard(code, episodes, page=int(page_str)))
     await call.answer()
 
+
 @dp.callback_query(F.data.startswith("ep:"))
 async def send_episode_cb(call: CallbackQuery):
+    if not await _ensure_subscribed_call(call):
+        return
     _, code, ep_num_str = call.data.split(":")
     user_id = call.from_user.id
     series = movie_db.get_series_by_code(code)
@@ -313,8 +412,11 @@ async def send_episode_cb(call: CallbackQuery):
     )
     await call.answer()
 
+
 @dp.callback_query(F.data.startswith("buy_series:"))
 async def buy_series_cb(call: CallbackQuery):
+    if not await _ensure_subscribed_call(call):
+        return
     _, code, price_str = call.data.split(":")
     price = int(price_str)
     user_id = call.from_user.id
@@ -327,8 +429,11 @@ async def buy_series_cb(call: CallbackQuery):
     await show_series(call.message, user_id, code)
     await call.answer("Serial sotib olindi!")
 
+
 @dp.callback_query(F.data.startswith("buy_movie:"))
 async def buy_movie_cb(call: CallbackQuery):
+    if not await _ensure_subscribed_call(call):
+        return
     _, code, price_str = call.data.split(":")
     price = int(price_str)
     user_id = call.from_user.id
@@ -351,6 +456,7 @@ async def buy_movie_cb(call: CallbackQuery):
             protect_content=True
         )
     await call.answer("Kino sotib olindi!")
+
 
 async def show_movie_or_series(message: Message, code: str):
     user_id = message.from_user.id
@@ -385,7 +491,7 @@ async def show_movie_or_series(message: Message, code: str):
             f" ➖➖➖➖➖➖➖\n"
             f"🌎 <b>Davlati:</b> {country}\n"
             f"💽 <b>Formati:</b> {quality}\n"
-            f"🇺🇿 <b>Tili:</b> {lang}\n"
+            f"🌐 <b>Tili:</b> {lang}\n"
             f"📆 <b>Chiqarilgan yili:</b> {year}\n"
             f"🎭 <b>Janri:</b> {genre}\n"
             f"🔢 <b>Kodi:</b> <code>{code}</code> | 🗂 <b>Yuklash:</b> {dls}\n\n"
@@ -395,6 +501,9 @@ async def show_movie_or_series(message: Message, code: str):
             reply_markup=movie_buy_keyboard(code, final_price, is_series=False)
         )
 
+
 @dp.message(F.text)
 async def search_handler(message: Message):
-    await show_movie_or_series(message, message.text.strip())
+    if not await _ensure_subscribed_msg(message):
+        return
+    await show_movie_or_series(message, (message.text or "").strip())

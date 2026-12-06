@@ -126,7 +126,7 @@ async def add_movie_country(message: Message, state: FSMContext):
 async def add_movie_quality(message: Message, state: FSMContext):
     await state.update_data(quality=message.text.strip())
     kb = _quick_kb(["O'zbek tilida", "Rus tilida", "Ingliz tilida", "O'zbek (Subtitr)"], 2)
-    await message.answer("🇺🇿 <b>Kino tilini tanlang</b> (yoki qo'lda yozing):", reply_markup=kb)
+    await message.answer("🌐 <b>Kino tilini tanlang</b> (yoki qo'lda yozing):", reply_markup=kb)
     await state.set_state(AddMovieState.language)
 
 @dp.message(AddMovieState.language, IsBotAdminFilter(ADMINS))
