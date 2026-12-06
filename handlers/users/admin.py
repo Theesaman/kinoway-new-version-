@@ -3,8 +3,8 @@ import re
 import asyncio
 from datetime import datetime, timedelta
 from loader import bot, db, movie_db, dp, ADMINS
-from aiogram.types import Message, CallbackQuery, InlineKeyboardButton
-from aiogram.utils.keyboard import InlineKeyboardBuilder
+from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, KeyboardButton, ReplyKeyboardRemove
+from aiogram.utils.keyboard import InlineKeyboardBuilder, ReplyKeyboardBuilder
 from aiogram.filters import Command
 from filters.admin import IsBotAdminFilter
 from states.reklama import Adverts
@@ -16,6 +16,15 @@ from states.movie import (
 from aiogram.fsm.context import FSMContext
 from keyboard_buttons.default.admin_keyboard import admin_button, user_main_menu
 from aiogram import F
+
+
+def _quick_kb(items: list[str], row_width: int = 3):
+    kb = ReplyKeyboardBuilder()
+    for item in items:
+        kb.add(KeyboardButton(text=item))
+    kb.adjust(row_width)
+    return kb.as_markup(resize_keyboard=True, one_time_keyboard=True)
+
 
 @dp.message(Command("admin"), IsBotAdminFilter(ADMINS))
 async def is_admin(message: Message):
@@ -93,43 +102,59 @@ async def ref_reward_save(message: Message, state: FSMContext):
 # ================= 3. KINO QO'SHISH, TAHRIRLASH VA O'CHIRISH =================
 @dp.message(F.text == "🎬 Kino qo'shish", IsBotAdminFilter(ADMINS))
 async def add_movie_start(message: Message, state: FSMContext):
-    await message.answer("🎬 <b>Kino nomini kiriting:</b>")
+    await message.answer("🎬 <b>Kino nomini kiriting:</b>", reply_markup=ReplyKeyboardRemove())
     await state.set_state(AddMovieState.title)
 
 @dp.message(AddMovieState.title, IsBotAdminFilter(ADMINS))
 async def add_movie_title(message: Message, state: FSMContext):
     await state.update_data(title=message.text.strip())
-    await message.answer("🌎 <b>Davlati</b> (masalan: #AQSH #Xitoy):")
+    kb = _quick_kb(
+        ["#AQSH", "#Rossiya", "#Hindiston", "#Koreya", "#Turkiya", "#Xitoy", "#O'zbekiston", "#Yevropa"],
+        3
+    )
+    await message.answer("🌎 <b>Davlatini tanlang</b> (yoki qo'lda yozing):", reply_markup=kb)
     await state.set_state(AddMovieState.country)
 
 @dp.message(AddMovieState.country, IsBotAdminFilter(ADMINS))
 async def add_movie_country(message: Message, state: FSMContext):
     await state.update_data(country=message.text.strip())
-    await message.answer("💽 <b>Formati</b> (masalan: Full HD (720p) yoki 1080p):")
+    kb = _quick_kb(["Full HD (1080p)", "Full HD (720p)", "4K Ultra HD", "HD (480p)"], 2)
+    await message.answer("💽 <b>Formatini tanlang</b> (yoki qo'lda yozing):", reply_markup=kb)
     await state.set_state(AddMovieState.quality)
 
 @dp.message(AddMovieState.quality, IsBotAdminFilter(ADMINS))
 async def add_movie_quality(message: Message, state: FSMContext):
     await state.update_data(quality=message.text.strip())
-    await message.answer("🇺🇿 <b>Kino tilini kiriting</b> (masalan: O'zbek tilida):")
+    kb = _quick_kb(["O'zbek tilida", "Rus tilida", "Ingliz tilida", "O'zbek (Subtitr)"], 2)
+    await message.answer("🇺🇿 <b>Kino tilini tanlang</b> (yoki qo'lda yozing):", reply_markup=kb)
     await state.set_state(AddMovieState.language)
 
 @dp.message(AddMovieState.language, IsBotAdminFilter(ADMINS))
 async def add_movie_lang(message: Message, state: FSMContext):
     await state.update_data(language=message.text.strip())
-    await message.answer("📆 <b>Chiqarilgan yili</b> (masalan: 2024 yil):")
+    kb = _quick_kb(["2026 yil", "2025 yil", "2024 yil", "2023 yil", "2022 yil", "2021 yil", "2020 yil", "2019 yil"], 4)
+    await message.answer("📆 <b>Chiqarilgan yilini tanlang</b> (yoki qo'lda yozing):", reply_markup=kb)
     await state.set_state(AddMovieState.year)
 
 @dp.message(AddMovieState.year, IsBotAdminFilter(ADMINS))
 async def add_movie_year(message: Message, state: FSMContext):
     await state.update_data(year=message.text.strip())
-    await message.answer("🎭 <b>Janri</b> (masalan: #jangari #fantastika):")
+    kb = _quick_kb(
+        ["#jangari", "#fantastika", "#komediya", "#drama", "#qo'rqinchli", "#sarguzasht", "#triller", "#multfilm"],
+        2
+    )
+    await message.answer("🎭 <b>Janrini tanlang</b> (yoki qo'lda yozing):", reply_markup=kb)
     await state.set_state(AddMovieState.genre)
 
 @dp.message(AddMovieState.genre, IsBotAdminFilter(ADMINS))
 async def add_movie_genre(message: Message, state: FSMContext):
     await state.update_data(genre=message.text.strip())
-    await message.answer("🔢 <b>Kino uchun maxsus kod kiriting</b> (masalan: 101):")
+    next_code = movie_db.get_next_movie_code()
+    kb = _quick_kb([next_code], 1)
+    await message.answer(
+        f"🔢 <b>Kino uchun maxsus kod kiriting</b> (tavsiya etilgan kod: <code>{next_code}</code>):",
+        reply_markup=kb
+    )
     await state.set_state(AddMovieState.code)
 
 @dp.message(AddMovieState.code, IsBotAdminFilter(ADMINS))

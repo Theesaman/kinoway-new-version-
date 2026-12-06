@@ -27,13 +27,6 @@ async def start_command(message: Message, command: CommandObject):
             except Exception:
                 pass
 
-    # Mini App'dan kelgan kinoni darhol ochish
-    if command.args and command.args.startswith("movie_"):
-        from handlers.users.main import show_movie_or_series
-        movie_code = command.args.replace("movie_", "", 1).strip()
-        await show_movie_or_series(message, movie_code)
-        return
-
     is_gfree, until = db.is_global_free_active()
     promo_banner = f"\n🎁 <b>AKSIYA:</b> {until} gacha barcha kinolar BEPUL!" if is_gfree else ""
 
@@ -44,9 +37,12 @@ async def start_command(message: Message, command: CommandObject):
             reply_markup=admin_button
         )
     else:
-        await message.answer(
-            f"🎬 Assalomu alaykum, <b>{full_name}</b>!\n\n"
-            f"<b>@kino_way_bot</b> ga xush kelibsiz!{promo_banner}\n\n"
-            f"🔎 Kino yoki serial ko'rish uchun <b>kodni yuboring</b> yoki pastdagi menyudan foydalaning:",
-            reply_markup=user_main_menu
-        )
+            await message.answer(
+                f"🎬 Assalomu alaykum, <b>{full_name}</b>!\n\n"
+                f"<b>@kino_way_bot</b> ga xush kelibsiz!{promo_banner}\n\n"
+                f"📢 <b>Kinolar katalogi (kodlarni shu yerdan izlashingiz mumkin):</b>\n"
+                f"👉 https://t.me/kinoway_uz\n\n"
+                f"🔎 Kino yoki serial ko'rish uchun <b>kodni yuboring</b> yoki pastdagi menyudan foydalaning:",
+                reply_markup=user_main_menu,
+                disable_web_page_preview=True
+            )

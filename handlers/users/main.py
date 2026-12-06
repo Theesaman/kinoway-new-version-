@@ -10,7 +10,10 @@ from keyboard_buttons.inline.menu import (
     movie_buy_keyboard, tariffs_keyboard, topup_amounts_keyboard,
     backup_receipt_keyboard, series_episodes_keyboard, admin_topup_verify_keyboard
 )
+import random
 
+# Har bir foydalanuvchi ko'rgan tasodifiy kinolar kodlari
+USER_SEEN_RANDOM: dict[int, set[str]] = {}
 
 def format_movie_caption(title, country, quality, lang, year, genre, duration, dls) -> str:
     bot_user = BOT_USERNAME.lstrip("@").strip()
@@ -125,13 +128,29 @@ async def top_movies_menu(message: Message):
     await message.answer(text)
 
 @dp.message(F.text == "🎲 Tasodifiy kino")
-async def random_movie_menu(message: Message):
-    res = movie_db.get_random_movie()
-    if not res:
-        await message.answer("Hozircha kinolar mavjud emas.")
+async def random_movie_handler(message: Message):
+    all_movies = movie_db.get_all_movies()
+    if not all_movies:
+        await message.answer("📭 Hozircha bazada kinolar yo'q.")
         return
-    await show_movie_or_series(message, res[0])
 
+    uid = message.from_user.id
+    all_codes = [str(m[1]) for m in all_movies]
+    seen = USER_SEEN_RANDOM.setdefault(uid, set())
+
+    # Hali ko'rmagan kinolar ro'yxati
+    unseen = [c for c in all_codes if c not in seen]
+
+    # Agar bazadagi hamma kinoni ko'rib bo'lgan bo'lsa, ro'yxatni yangilaymiz
+    if not unseen:
+        seen.clear()
+        unseen = all_codes
+
+    chosen_code = random.choice(unseen)
+    seen.add(chosen_code)
+
+    await show_movie_or_series(message, chosen_code)
+    
 @dp.message(F.text == "📺 Seriallar")
 async def series_list_menu(message: Message):
     series_list = movie_db.get_all_series()
